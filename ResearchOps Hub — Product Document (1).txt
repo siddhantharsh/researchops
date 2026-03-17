@@ -1,0 +1,566 @@
+ResearchOps Hub — Product Document (Detailed)
+
+Project name: ResearchOps Hub — Research Lifecycle Tracking & Audit Platform
+Audience: Product team, developers, supervisors, institutional stakeholders, evaluators
+Purpose: Full product-spec covering each feature, behaviors, data model, APIs, security, rollout plan, acceptance criteria, and validation/demo guidance.
+
+1. Executive summary (one paragraph)
+
+ResearchOps Hub enforces, records, and exposes the research lifecycle so institutions, supervisors, and researchers can see what happened, when, and why. It is a process-layer system (not an analysis tool) that provides stage definitions, artifact provenance, versioning, review workflows, immutable audit packages, and role-specific dashboards. The platform is designed to integrate with existing storage/analysis tools, not replace them. Build incrementally: MVP supports project workspace, lifecycle stages, artifact uploads & versioning, supervisor reviews, and an audit export. Later phases add integrations, fine-grained provenance, analytics, and institution-level governance.
+
+2. Objectives & scope
+
+Primary objectives
+
+Provide a single authoritative record of a research project’s lifecycle.
+
+Ensure reviews/approvals are recorded and linked to exact artifacts/versions.
+
+Enable institutions to generate audit-ready packages.
+
+Reduce submission-time disputes and last-minute panic.
+
+Out of scope
+
+Performing or judging research quality/validity or providing analysis results.
+
+Automatic plagiarism detection (can integrate later).
+
+Clinical or sensitive medical data processing workflows (unless institution-approved and compliant).
+
+3. Stakeholders & roles
+
+Researcher (primary actor): creates projects, uploads artifacts, links data, responds to comments.
+
+Supervisor / Guide: reviews artifacts, provides feedback, approves stage transitions.
+
+Co-researcher / Collaborator: contributes artifacts, comments, co-authors.
+
+Institution Admin / Committee: audits projects, sets stage definitions and compliance rules, generates audit packages.
+
+System (automated actor): versioning engine, notification engine, audit packaging.
+
+Roles & permissions (high level)
+
+researcher: create project, upload artifacts, request stage transition.
+
+supervisor: review, approve/reject transitions, comment.
+
+collaborator: similar to researcher with limited admin.
+
+admin: configure lifecycle, view all projects, run audits.
+
+reader (optional): readonly access for external reviewers.
+
+4. Core concepts / domain model (plain)
+
+Project: top-level research unit with metadata (title, PI, supervisors, start date, funding info).
+
+Stage: named lifecycle stage (proposal, data collection, analysis, draft, review, submission). Each stage has entry criteria and optional lock behavior.
+
+Artifact: any uploaded object (dataset, code, draft, image). Artifacts are versioned and have metadata.
+
+Snapshot: a set of artifacts and metadata captured at a moment (used for provenance / audit).
+
+Review / Approval: a supervisor action tied to a specific artifact version or snapshot (approve/reject, with comments).
+
+Event / Timeline: immutable log entry for actions (upload, edit, review, stage transition).
+
+AuditPackage: an export (ZIP/PDF) containing timeline, versions, approvals, and metadata, optionally digitally signed.
+
+5. Features — detailed (MVP → Advanced). Each feature includes: purpose, behavior, user flows, acceptance criteria, linked tasks, estimation.
+Feature A — Project workspace (MVP)
+
+Purpose: Provide a structured home for each research project.
+
+Behavior:
+
+Researcher creates project with title, abstract, collaborators, supervisors, start date, funding, tags.
+
+Project page displays: current stage, timeline, artifact list, assigned supervisors, collaborators.
+
+Project settings allow privacy (private / institutional / external-review).
+
+User flows:
+
+Researcher: Projects → New Project → fill metadata → Create.
+
+System: Initialize default lifecycle (can be customized by admin later).
+
+Acceptance criteria (testable):
+
+Given a logged-in researcher, when they submit valid metadata, then a project is created and visible in their dashboard.
+
+Given a created project, when a supervisor is added, then supervisor receives notification.
+
+Linked tasks: #CreateProjectUI #ProjectAPI #ProjectDBSchema #Notifications
+Estimation: Normal
+
+Feature B — Lifecycle stages & enforcement (MVP)
+
+Purpose: Define explicit stages and enforce stage rules and transitions.
+
+Behavior:
+
+Default stages: Proposal → Data Collection → Analysis → Draft → Review → Submission.
+
+Admin or PO can customize stages order and rules.
+
+Stage entry requires either manual request or system-verified criteria (e.g., required artifact types present).
+
+Once a stage is approved/locked, prior artifacts are immutable (read-only) or recorded as new versions if changed.
+
+User flows:
+
+Researcher requests a stage transition; supervisor reviews and approves/rejects.
+
+On approval: System records event and optionally locks previous stage artifacts.
+
+Acceptance criteria:
+
+Given a project in stage X, when researcher requests transition to stage Y, then supervisors are notified and a pending transition item appears.
+
+Given a stage approved, when a user attempts to edit pre-approved artifact, then either edits create a new version (and event records divergence) or are blocked depending on policy.
+
+Linked tasks: #StageModel #StageTransitionUI #ApprovalWorkflow #LockingMechanism
+Estimation: Hard
+
+Feature C — Artifact upload & versioning (MVP)
+
+Purpose: Preserve every artifact and its versions, with metadata.
+
+Behavior:
+
+Support uploads of files (PDF, CSV, XLSX, images, code zips) and URL references.
+
+For each artifact: owner, upload timestamp, tags, description, linked stage.
+
+Versioning: uploading a new file with same artifact name creates a version (v1, v2...); previous versions retained and accessible.
+
+Hashing and simple immutability measures (content hash stored) for integrity.
+
+User flows:
+
+Researcher: Project → Artifacts → Upload → select stage → upload.
+
+Supervisor: View artifact history and compare versions.
+
+Acceptance criteria:
+
+Given an artifact upload, when upload completes, then the artifact metadata and version entry appear in project timeline and artifact list.
+
+Given multiple uploads, when a viewer selects older version, then that version is retrievable and file hash matches stored hash.
+
+Linked tasks: #ArtifactAPI #FileStorageSetup #VersioningDB #FileHashing
+Estimation: Normal
+
+Feature D — Review, comments & approval workflow (MVP)
+
+Purpose: Capture supervisor feedback and approvals tied to versions.
+
+Behavior:
+
+Comment threads linked to artifact versions.
+
+Supervisors can mark review statuses (Pending, Reviewed, Request Changes, Approved).
+
+Approvals are recorded as events with reviewer identity, timestamp, and optional signed note.
+
+User flows:
+
+Supervisor navigates to artifact, leaves comments, marks status as Reviewed/Approved.
+
+Researcher responds to comments and uploads a new version; thread persists.
+
+Acceptance criteria:
+
+Given a supervisor review, when they click Approve, then approval is recorded and visible in timeline and audit export.
+
+Given a comment thread, when researcher replies, then reply is visible and connected to the same thread.
+
+Linked tasks: #CommentUI #ReviewAPI #ApprovalRecording #NotificationEngine
+Estimation: Normal
+
+Feature E — Timeline & provenance viewer (MVP)
+
+Purpose: Provide a readable, searchable timeline tying artifacts, reviews, and transitions.
+
+Behavior:
+
+Chronological timeline shows uploads, approvals, stage transitions, comments, and events.
+
+Click an event to view details and related artifacts.
+
+Provenance view links an artifact version to the dataset(s) and comments that informed it.
+
+User flows:
+
+Supervisor opens Timeline → filters by events (artifact uploads, approvals) → examines provenance chain for a draft paragraph (metadata linking).
+
+Acceptance criteria:
+
+Given a timeline, when filtering by event type, then only matching events are shown.
+
+Given an artifact version, when requesting provenance, then the system lists connected artifacts, comments, and events.
+
+Linked tasks: #TimelineUI #ProvenanceQueryAPI #EventIndexing
+Estimation: Hard
+
+Feature F — Snapshot & audit package export (MVP+)
+
+Purpose: Produce an immutable record for audits or submissions.
+
+Behavior:
+
+One-click export: includes metadata, timestamps, artifact versions (or pointers), review logs, and signatures.
+
+Export formats: ZIP (with files + JSON metadata) and PDF summary.
+
+Optionally digitally sign export (institution private key) for tamper-evidence (advanced).
+
+User flows:
+
+Admin/Researcher: Project → Export AuditPackage → choose options → generate → download.
+
+Acceptance criteria:
+
+Given a completed export request, when generation completes, then the archive contains event log, versioned artifacts, and a manifest file with hashes and signatures.
+
+Given an audit package, when verification is run, then file hashes match manifest (if signatures used, signature verifies).
+
+Linked tasks: #ExportService #ManifestGeneration #SignatureMechanism #StorageForExports
+Estimation: Hard
+
+Feature G — Role-specific dashboards (MVP)
+
+Purpose: Provide each stakeholder with the view they need.
+
+Behavior:
+
+Researcher dashboard: active projects, pending review actions, draft artifacts.
+
+Supervisor dashboard: pending approvals, projects approaching stage change requests, recent activity summary.
+
+Admin dashboard: institutional compliance summary, projects with missing approvals, audit requests status.
+
+Acceptance criteria:
+
+Given a supervisor, when they login, then pending approvals appear in top-level notifications/panel.
+
+Given admin view, when selecting compliance filters, then projects that violate rules (e.g., missing approvals) appear.
+
+Linked tasks: #DashboardUI #RoleBasedViews #NotificationSystem
+Estimation: Normal
+
+Feature H — Integration connectors (Phase 2)
+
+Purpose: Integrate with common research tools (Drive, GitHub, OSF, Dovetail) to avoid duplication and make adoption realistic.
+
+Behavior:
+
+Connector patterns: OAuth link to external storage → import artifacts (with pointers), push pointers for large files rather than copying.
+
+Map external artifact metadata to internal artifact model and preserve external versioning when possible.
+
+Acceptance criteria:
+
+Given an external connector (e.g., Google Drive), when user authorizes, then user can import a file reference into project as an artifact with metadata preserved.
+
+Given an external artifact update, when webhook triggers, then internal artifact version entry is created (if configured).
+
+Linked tasks: #DriveConnector #OSFConnector #WebhookHandler #MappingLogic
+Estimation: Hard
+
+Feature I — Policy engine & configurable rules (Phase 2)
+
+Purpose: Allow institutions to configure stage rules (what is required to enter a stage) and enforcement behavior.
+
+Behavior:
+
+Admins define required artifact types per stage (e.g., Data Collection stage requires at least one dataset and a data-collection log).
+
+Policies: auto-block transitions if requirements not met; require at least one supervisor approval; require metadata completeness.
+
+Notifications and automatic reminders for missing requirements.
+
+Acceptance criteria:
+
+Given a stage policy, when the researcher requests transition without required artifacts, then system blocks transition and shows missing items.
+
+Given auto-reminders configured, when an artifact is missing near deadline, then reminders are sent.
+
+Linked tasks: #PolicyModel #PolicyUI #Enforcement #ReminderEngine
+Estimation: Hard
+
+Feature J — Search & evidence retrieval (Phase 2)
+
+Purpose: Fast retrieval of artifacts, events, and provenance for audits.
+
+Behavior:
+
+Full-text search across metadata and uploaded text files (OCR/PDF text extraction).
+
+Filter by project, stage, user, date range, artifact type.
+
+Evidence view compiles the minimal set of artifacts/events to support a claim (e.g., “what supports that stage X was approved on date Y”).
+
+Acceptance criteria:
+
+Given search query and filters, when executed, then accurate results are returned within acceptable latency (e.g., < 2s for a typical dataset).
+
+Given an evidence request, when compiled, then all referenced artifacts match their recorded versions.
+
+Linked tasks: #SearchIndexing #OCRService #EvidenceBuilder
+Estimation: Hard
+
+Feature K — Notifications & audit trails (MVP)
+
+Purpose: Keep stakeholders informed and ensure every change is logged.
+
+Behavior:
+
+Email and in-app notifications for upload, review request, approval, rejection, export completion.
+
+All actions produce immutable events with user id, timestamp, and context.
+
+Events are tamper-evident (stored with hashes/append-only patterns).
+
+Acceptance criteria:
+
+Given an action (upload, approval), when it occurs, then an event is recorded and a notification dispatched to relevant stakeholders.
+
+Given event tamper check, when run, then any modification to logs is detected.
+
+Linked tasks: #EventLogger #NotificationTemplates #TamperEvidenceStorage
+Estimation: Normal
+
+6. Data model (ER-style overview)
+
+Key entities and core attributes (simplified):
+
+User (id, name, email, role, affiliation, public_key(optional))
+
+Project (id, title, abstract, pi_id, supervisors[], collaborators[], start_date, privacy)
+
+Stage (id, name, order, rules)
+
+Artifact (id, project_id, uploader_id, artifact_type, title, description, stage_id, created_at)
+
+ArtifactVersion (id, artifact_id, version_number, file_url, file_hash, uploaded_at, metadata_json)
+
+Event (id, project_id, actor_id, event_type, details_json, timestamp, prev_hash, hash)
+
+Review (id, artifact_version_id, reviewer_id, status, comments, reviewed_at)
+
+AuditPackage (id, project_id, generated_by, generated_at, manifest_json, signature)
+
+Policy (id, project_id, stage_id, required_artifact_types, enforcement_type)
+
+Integrity & tamper-evidence: store events as append-only with chained hashes (prev_hash -> hash) and optional digital signatures for exported packages.
+
+7. API surface (representative endpoints)
+
+Use REST for clarity; later GraphQL can be considered.
+
+Authentication & users
+
+POST /auth/login — authenticate
+
+GET /users/me — current user profile
+
+Projects & stages
+
+POST /projects — create project
+
+GET /projects/:id — get project
+
+PATCH /projects/:id — update metadata
+
+GET /projects/:id/stages — list stages
+
+POST /projects/:id/stage-transitions — request transition
+
+POST /projects/:id/stages/:stageId/approve — supervisor approve
+
+Artifacts & versions
+
+POST /projects/:id/artifacts — create artifact (file or pointer)
+
+GET /projects/:id/artifacts — list
+
+GET /artifacts/:id/versions/:v — download version
+
+POST /artifacts/:id/versions — upload new version
+
+Reviews & comments
+
+POST /artifacts/:artifactVersionId/reviews — create review
+
+GET /artifacts/:artifactVersionId/reviews — list reviews
+
+POST /comments — comment on review/thread
+
+Timeline & events
+
+GET /projects/:id/timeline — retrieve timeline with filters
+
+GET /events/:id — event details
+
+Audit & export
+
+POST /projects/:id/audit — generate audit package (options)
+
+GET /audit/:id — get audit package metadata
+
+GET /audit/:id/download — download
+
+Admin & policies
+
+GET /admin/policies — list
+
+POST /admin/policies — create policy
+
+POST /admin/connectors — configure connectors (OAuth secrets, etc.)
+
+8. UI/UX skeleton & wireframe descriptions (textual)
+
+Main screens
+
+Dashboard (role-dependent) — cards for pending items, quick stats.
+
+Project page — header with metadata + stage badge; tabs: Overview, Timeline, Artifacts, Reviews, Export.
+
+Artifact page — version list, download, comments, review panel.
+
+Stage transition modal — show criteria, missing items, request button.
+
+Audit export modal — options and generation progress.
+
+Admin policy builder — simple rules UI with checkboxes for required artifact types.
+
+UX principles
+
+Keep researcher flow simple: create → upload → request transition.
+
+Keep supervisor flow focused: quick approve/reject from notifications.
+
+Make provenance queries easy: click artifact → “Show provenance” → visual chain.
+
+9. Non-functional requirements
+
+Security: TLS everywhere, RBAC enforced, file storage with access controls, encrypted at rest for sensitive attachments (if required by institution).
+
+Integrity: Events should be append-only and tamper-evident (hash-chained).
+
+Scalability: Support thousands of projects per institution; file storage via S3-compatible scalable storage.
+
+Availability: 99% uptime target for MVP environments; higher for institutional deployments possible.
+
+Performance: Timeline queries < 1s for 1,000 events per project; search responses < 2s typical.
+
+Privacy & compliance: Support institutional data policies; do not assume personal medical data unless institution approves and system meets regulatory standards.
+
+10. Security & compliance (high-level)
+
+Role-based access and least-privilege model (RBAC).
+
+Audit logging for administrative actions.
+
+Optionally integrate institution SSO (SAML/OAuth) for enterprise deployment.
+
+Data retention and deletion policy configurable per institution.
+
+For digitally signing audit packages, support asymmetric keys stored in HSM or institution-managed key store.
+
+11. Integration considerations
+
+Storage connectors: Google Drive, Dropbox, OSF — implement import as pointer-first strategy (store pointer, optionally copy to institutional storage).
+
+Analysis tools: Accept links from Dovetail, GitHub; map external metadata to internal artifact metadata.
+
+SSO: Google Workspace, Microsoft AAD, or SAML.
+
+Notification: Email and in-app; optional Slack webhook for supervisors/teams.
+
+12. Testing strategy & QA
+
+Unit tests: core business logic (versioning, stage transitions, policy enforcement).
+Integration tests: API flows (upload → review → transition).
+E2E tests: typical user journeys (researcher creates project, uploads artifacts, requests transition, supervisor approves, audit generated).
+Security tests: penetration test on staging, RBAC fuzzing.
+Performance tests: timeline queries under realistic event volumes.
+
+13. Roadmap & release plan (4-phase)
+
+Phase 0 (Sprint 0) — Repo, CI, infra, basic auth, skeleton UI.
+Phase 1 (MVP — 2–3 sprints) — Project, artifact upload & versioning, limited stage transitions, review & comments, timeline, role dashboards, basic audit export (manifest + metadata, pointers).
+Phase 2 (Core) — Locking/immutability, admin policy engine, advanced audit exports (include files + manifest + signatures), connectors (Drive, OSF).
+Phase 3 (Advanced) — Provenance visualization, full-text search & OCR, institution-wide dashboards, analytics (failure patterns, compliance metrics).
+
+14. Success metrics / KPIs
+
+% of projects with complete audit package (goal: 80% for pilot cohort).
+
+Time to produce audit export (target: < 2 minutes for metadata-only; < 15 minutes including file packaging).
+
+Reduction in supervisor-researcher disputes reported in pilot (target: measurable decrease over baseline).
+
+User adoption: active projects per month vs pilot institution target.
+
+Average time from stage request to approval.
+
+15. Risks & mitigations
+
+Adoption resistance — Mitigate by integrating with existing tools (pointer-first), minimizing forced workflows at pilot, and providing supervisor-first dashboards.
+
+File size & storage costs — Mitigate by pointer strategy and optional institutional storage.
+
+Legal/privacy concerns — Mitigate by flexible privacy settings and by excluding clinical data unless compliance is satisfied.
+
+Scope creep — Mitigate by hard constraints: no plagiarism engine, no content analysis in MVP.
+
+16. Demo script (3-minute demo — scripted to show value)
+
+Intro (15s): “We’ll show a real research project lifecycle, from proposal to submission.”
+
+Create project (20s): Create project with title, add supervisor. (Show project created)
+
+Upload artifacts (30s): Upload dataset, then upload draft v1. Show version list.
+
+Request stage transition (20s): Request move from Analysis → Draft. Show pending transition.
+
+Supervisor approves (30s): Supervisor receives notification, reviews draft v1, leaves comments, clicks Approve. Show event recorded.
+
+Locking & edit attempt (20s): Researcher tries to edit approved artifact — system creates new version and logs divergence.
+
+Audit export (40s): Generate audit package and show manifest + timeline + signatures. Download ZIP and open manifest JSON showing hashes.
+
+Close (10s): “This gives institutions a single source of truth for research integrity.”
+
+Note: Keep the demo smooth by having pre-uploaded files and a test supervisor account.
+
+17. Acceptance criteria for overall product (for final evaluation)
+
+The system allows a researcher to create a project, upload artifacts, request a stage transition, and have a supervisor approve that transition; all actions are recorded in an immutable timeline.
+
+The system can export an audit package containing project metadata, artifact version references (or files), and the chronological event log; exported manifest verifies with stored hashes.
+
+Role-based views exist for researcher, supervisor, and admin, each with appropriate capabilities and notifications.
+
+The application can import at least one external file reference via an external connector (e.g., Google Drive) in Phase 2.
+
+18. Implementation notes & priorities
+
+Priority 1 (must-have MVP): Project workspace, artifact upload/versioning, timeline events, supervisor review, stage transition, basic audit manifest.
+
+Priority 2: Locking/immutability, role dashboards, notifications, simple export.
+
+Priority 3: Integrations, policy engine, provenance visualization, search.
+
+Engineering tips
+
+Design artifact storage and versioning first; everything else relies on stable version identifiers and events.
+
+Keep event log write-path append-only and test tamper detection early.
+
+Use pointer-first approach to external files to reduce storage costs and simplify compliance.
