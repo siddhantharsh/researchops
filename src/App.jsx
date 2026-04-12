@@ -5,37 +5,39 @@ import { Projects } from './pages/Projects';
 import { ProjectDetail } from './pages/ProjectDetail';
 import { AuditHub } from './pages/AuditHub';
 import { Landing } from './pages/Landing';
+import Login from './pages/Login';
+import Signup from './pages/Signup';
+import Timeline from './pages/Timeline';
+import { useAuth } from './context/AuthContext';
 
 function App() {
+  const { user, loading } = useAuth();
   const [activePage, setActivePage] = useState('landing');
   const [selectedProjectId, setSelectedProjectId] = useState(null);
+
+  if (loading) return <div style={{ height: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>Loading session...</div>;
 
   const navigateToProject = (id) => {
     setSelectedProjectId(id);
     setActivePage('project-detail');
   };
 
+  if (!user && activePage !== 'login' && activePage !== 'signup') {
+    return <Landing onGetStarted={() => setActivePage('login')} />;
+  }
+
+  if (!user && activePage === 'login') return <Login onSuccess={() => setActivePage('dashboard')} onSignup={() => setActivePage('signup')} />;
+  if (!user && activePage === 'signup') return <Signup onSuccess={() => setActivePage('dashboard')} onLogin={() => setActivePage('login')} />;
+
   const renderPage = () => {
     switch (activePage) {
-      case 'landing':
-        return <Landing onGetStarted={() => setActivePage('dashboard')} />;
-      case 'dashboard':
-        return <Home onSelectProject={navigateToProject} />;
-      case 'projects':
-        return <Projects onSelectProject={navigateToProject} />;
-      case 'project-detail':
-        return <ProjectDetail projectId={selectedProjectId} onBack={() => setActivePage('projects')} />;
-      case 'audit':
-        return <AuditHub />;
-      case 'timeline':
-        return (
-          <div className="max-w-7xl mx-auto py-20 text-center">
-            <h2 className="text-2xl font-bold mb-4">Global Infrastructure Timeline</h2>
-            <p className="text-gray-500 max-w-lg mx-auto">This view accumulates all events across the institution. For project-specific timelines, visit the project workspace.</p>
-          </div>
-        );
-      default:
-        return <Home onSelectProject={navigateToProject} />;
+      case 'landing': return <Landing onGetStarted={() => setActivePage('dashboard')} />;
+      case 'dashboard': return <Home onSelectProject={navigateToProject} />;
+      case 'projects': return <Projects onSelectProject={navigateToProject} />;
+      case 'project-detail': return <ProjectDetail projectId={selectedProjectId} onBack={() => setActivePage('projects')} />;
+      case 'audit': return <AuditHub />;
+      case 'timeline': return <Timeline />;
+      default: return <Home onSelectProject={navigateToProject} />;
     }
   };
 
@@ -44,7 +46,7 @@ function App() {
   }
 
   return (
-    <Layout activePage={activePage} setActivePage={setActivePage}>
+    <Layout activePage={activePage} setActivePage={setActivePage} onNavigate={navigateToProject}>
       {renderPage()}
     </Layout>
   );

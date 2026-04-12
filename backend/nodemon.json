@@ -1,0 +1,8 @@
+{
+  "ignore": [
+    "*.db",
+    "*.db-wal",
+    "*.db-shm",
+    "uploads/*"
+  ]
+}

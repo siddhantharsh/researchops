@@ -67,25 +67,11 @@ export const Landing = ({ onGetStarted }) => {
                         built for high-integrity institutional research.
                     </p>
 
-                    <div className="landing-input-group">
-                        <input
-                            type="email"
-                            placeholder="Institutional email"
-                            className="landing-input"
-                        />
-                        <button
-                            onClick={onGetStarted}
-                            className="landing-input-btn"
-                        >
-                            Access
-                        </button>
-                    </div>
-
                     <button
                         onClick={onGetStarted}
                         className="landing-cta"
                     >
-                        Launch Dashboard
+                        Access Your Works
                         <div className="landing-cta-arrow">
                             <ArrowRight size={20} />
                         </div>
