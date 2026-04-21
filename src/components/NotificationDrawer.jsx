@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { getNotifications, markRead, markAllRead } from '../api/notifications';
 import { timeAgo } from '../utils/format';
 
-export default function NotificationDrawer({ isOpen, onClose, onNavigate }) {
+export default function NotificationDrawer({ isOpen, onClose, onNavigate, onMarkAllRead }) {
   const [notifications, setNotifications] = useState([]);
   
   const fetchNotifs = async () => {
@@ -24,6 +24,7 @@ export default function NotificationDrawer({ isOpen, onClose, onNavigate }) {
   const handleReadAll = async () => {
     await markAllRead();
     setNotifications(prev => prev.map(n => ({...n, is_read: 1})));
+    if (onMarkAllRead) onMarkAllRead();
   };
 
   if (!isOpen) return null;

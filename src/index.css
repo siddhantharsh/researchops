@@ -574,3 +574,19 @@ tr:last-child td {
     opacity: 0.1;
   }
 }
+
+/* Workspace Templates - Tiptap (ProseMirror) */
+.ProseMirror {
+  outline: none;
+}
+.ProseMirror p { margin-bottom: 0.75em; }
+.ProseMirror h1 { font-size: 1.6em; margin-bottom: 0.5em; }
+.ProseMirror h2 { font-size: 1.3em; margin-bottom: 0.5em; }
+.ProseMirror h3 { font-size: 1.1em; margin-bottom: 0.5em; }
+.ProseMirror ul, .ProseMirror ol { padding-left: 1.5em; margin-bottom: 0.75em; }
+.ProseMirror li { margin-bottom: 0.25em; }
+.ProseMirror a { color: #2563EB; text-decoration: underline; }
+.ProseMirror img { max-width: 100%; height: auto; margin: 1em 0; }
+.ProseMirror blockquote { border-left: 3px solid #D1D5DB; padding-left: 1em; color: #6B7280; }
+.ProseMirror code { background: #F3F4F6; padding: 0.1em 0.3em; border-radius: 3px; font-size: 0.9em; }
+.ProseMirror pre { background: #1F2937; color: #F9FAFB; padding: 1em; border-radius: 6px; overflow-x: auto; }

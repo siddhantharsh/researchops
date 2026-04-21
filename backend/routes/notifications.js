@@ -3,6 +3,11 @@ const router = express.Router();
 const db = require('../database');
 const { requireAuth } = require('../middleware/auth');
 
+router.get('/notifications/unread-count', requireAuth, (req, res) => {
+  const result = db.prepare('SELECT COUNT(*) as count FROM notifications WHERE user_id = ? AND is_read = 0').get(req.user.id);
+  res.json({ count: result.count });
+});
+
 router.get('/notifications', requireAuth, (req, res) => {
   const limit = parseInt(req.query.limit) || 20;
   let q = 'SELECT * FROM notifications WHERE user_id = ?';

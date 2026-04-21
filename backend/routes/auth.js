@@ -56,4 +56,48 @@ router.get('/me', requireAuth, (req, res) => {
   res.json(req.user);
 });
 
+router.get('/stats', requireAuth, (req, res) => {
+  const userProjects = db.prepare(`
+    SELECT p.id FROM projects p
+    JOIN project_members pm ON p.id = pm.project_id
+    WHERE pm.user_id = ? AND p.is_archived = 0
+  `).all(req.user.id).map(r => r.id);
+
+  if (userProjects.length === 0) {
+    return res.json({ active_projects: 0, pending_reviews: 0, total_artifacts: 0, audit_compliance: 100 });
+  }
+
+  const placeholders = userProjects.map(() => '?').join(',');
+  const activeProjects = userProjects.length;
+
+  const pendingReviews = db.prepare(`
+    SELECT COUNT(*) as count FROM reviews r
+    JOIN artifact_versions av ON r.artifact_version_id = av.id
+    JOIN artifacts a ON av.artifact_id = a.id
+    WHERE a.project_id IN (${placeholders}) AND r.status = 'in_progress'
+  `).get(...userProjects).count;
+
+  const totalArtifacts = db.prepare(`
+    SELECT COUNT(*) as count FROM artifacts WHERE project_id IN (${placeholders})
+  `).get(...userProjects).count;
+
+  const totalReviews = db.prepare(`
+    SELECT COUNT(*) as count FROM reviews r
+    JOIN artifact_versions av ON r.artifact_version_id = av.id
+    JOIN artifacts a ON av.artifact_id = a.id
+    WHERE a.project_id IN (${placeholders})
+  `).get(...userProjects).count;
+
+  const approvedReviews = db.prepare(`
+    SELECT COUNT(*) as count FROM reviews r
+    JOIN artifact_versions av ON r.artifact_version_id = av.id
+    JOIN artifacts a ON av.artifact_id = a.id
+    WHERE a.project_id IN (${placeholders}) AND r.status = 'approved'
+  `).get(...userProjects).count;
+
+  const auditCompliance = totalReviews === 0 ? 100 : Math.round((approvedReviews / totalReviews) * 100);
+
+  res.json({ active_projects: activeProjects, pending_reviews: pendingReviews, total_artifacts: totalArtifacts, audit_compliance: auditCompliance });
+});
+
 module.exports = router;

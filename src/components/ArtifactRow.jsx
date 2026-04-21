@@ -1,12 +1,14 @@
 import React, { useState } from 'react';
-import { Lock } from 'lucide-react';
+import { Lock, GitCompare } from 'lucide-react';
 import { timeAgo } from '../utils/format';
 import { downloadVersion, getArtifact } from '../api/artifacts';
+import DiffViewer from './DiffViewer';
 
 export default function ArtifactRow({ artifact, onUploadVersion, onReview }) {
   const [expanded, setExpanded] = useState(false);
   const [versions, setVersions] = useState(null);
   const [loading, setLoading] = useState(false);
+  const [showDiff, setShowDiff] = useState(false);
 
   const toggleExpand = async () => {
     if (!expanded && !versions) {
@@ -57,7 +59,19 @@ export default function ArtifactRow({ artifact, onUploadVersion, onReview }) {
             </div>
           </div>
           
-          <h4 style={{ fontSize: '0.875rem', color: 'var(--text-main)', marginBottom: '0.5rem' }}>Version History</h4>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
+             <h4 style={{ fontSize: '0.875rem', color: 'var(--text-main)', margin: 0 }}>Version History</h4>
+             {versions && versions.length >= 2 && (
+               <button
+                 className="btn-secondary"
+                 style={{ padding: '0.4rem 0.8rem', fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '0.25rem' }}
+                 onClick={() => setShowDiff(true)}
+               >
+                 <GitCompare size={14} /> Compare Versions
+               </button>
+             )}
+          </div>
+
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.875rem' }}>
             <thead>
               <tr style={{ borderBottom: '1px solid var(--border-light)', color: 'var(--text-tertiary)', textAlign: 'left' }}>
@@ -82,6 +96,14 @@ export default function ArtifactRow({ artifact, onUploadVersion, onReview }) {
               ))}
             </tbody>
           </table>
+        </div>
+      )}
+
+      {showDiff && (
+        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', zIndex: 200, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+          <div style={{ width: '90%', maxWidth: '900px', maxHeight: '90vh', overflow: 'auto', background: 'white', borderRadius: 'var(--radius-lg)', padding: '2rem' }}>
+            <DiffViewer artifactId={artifact.id} versions={versions} onClose={() => setShowDiff(false)} />
+          </div>
         </div>
       )}
     </div>

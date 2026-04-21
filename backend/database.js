@@ -2,6 +2,10 @@ const Database = require('better-sqlite3');
 const path = require('path');
 const bcrypt = require('bcryptjs');
 const { v4: uuidv4 } = require('uuid');
+const fs = require('fs');
+
+const exportsDir = path.join(__dirname, 'exports');
+if (!fs.existsSync(exportsDir)) fs.mkdirSync(exportsDir, { recursive: true });
 
 const dbPath = path.join(__dirname, 'researchops.db');
 const db = new Database(dbPath);
@@ -155,6 +159,38 @@ CREATE TABLE IF NOT EXISTS notifications (
   body TEXT,
   action_url TEXT,
   is_read INTEGER DEFAULT 0,
+  created_at TEXT DEFAULT (datetime('now'))
+);
+
+-- AUDIT PACKAGES
+CREATE TABLE IF NOT EXISTS audit_packages (
+  id TEXT PRIMARY KEY,
+  project_id TEXT REFERENCES projects(id),
+  generated_by TEXT REFERENCES users(id),
+  status TEXT DEFAULT 'pending' CHECK(status IN ('pending','processing','ready','failed')),
+  include_files INTEGER DEFAULT 1,
+  file_path TEXT,
+  manifest TEXT,
+  error_message TEXT,
+  generated_at TEXT DEFAULT (datetime('now')),
+  completed_at TEXT
+);
+
+-- WORKSPACES
+CREATE TABLE IF NOT EXISTS workspaces (
+  project_id TEXT PRIMARY KEY REFERENCES projects(id),
+  content TEXT,
+  template_style TEXT DEFAULT 'ieee',
+  updated_at TEXT DEFAULT (datetime('now'))
+);
+
+-- WORKSPACE COMMENTS
+CREATE TABLE IF NOT EXISTS workspace_comments (
+  id TEXT PRIMARY KEY,
+  project_id TEXT REFERENCES projects(id),
+  author_id TEXT REFERENCES users(id),
+  selected_text TEXT,
+  comment TEXT,
   created_at TEXT DEFAULT (datetime('now'))
 );
 `);

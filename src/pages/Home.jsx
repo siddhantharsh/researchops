@@ -2,7 +2,8 @@ import React, { useState, useEffect } from 'react';
 import { ArrowUpRight, Clock, ShieldCheck, Plus, Activity, ArrowRight, TrendingUp, Folder } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { getProjects } from '../api/projects';
-import { getTimeline, getCompliance } from '../api/timeline';
+import { getStats } from '../api/auth';
+import { getTimeline } from '../api/timeline';
 import NewProjectModal from '../components/NewProjectModal';
 import { timeAgo, formatEventType } from '../utils/format';
 
@@ -66,7 +67,7 @@ export const Home = ({ onSelectProject }) => {
     const [feed, setFeed] = useState([]);
     const [showNewModal, setShowNewModal] = useState(false);
     const [loading, setLoading] = useState(true);
-    const [integrityScore, setIntegrityScore] = useState(null);
+    const [stats, setStats] = useState(null);
 
     const loadData = async () => {
        try {
@@ -81,19 +82,8 @@ export const Home = ({ onSelectProject }) => {
            events.sort((a,b) => new Date(b.timestamp) - new Date(a.timestamp));
            setFeed(events.slice(0, 5));
 
-           // Compute average compliance score
-           if (projRes.data.length > 0) {
-              let totalScore = 0;
-              for (const p of projRes.data) {
-                try {
-                  const cRes = await getCompliance(p.id);
-                  totalScore += cRes.data.score;
-                } catch(e) { /* skip */ }
-              }
-              setIntegrityScore(Math.round(totalScore / projRes.data.length));
-           } else {
-              setIntegrityScore(100);
-           }
+           const statsRes = await getStats();
+           setStats(statsRes.data);
        } catch(e) {} finally { setLoading(false); }
     };
 
@@ -114,10 +104,10 @@ export const Home = ({ onSelectProject }) => {
             </div>
 
             <div className="grid grid-cols-4 gap-8">
-                <StatCard label="Active Projects" value={projects.length} icon={ArrowUpRight} />
-                <StatCard label="Integrity Score" value={integrityScore !== null ? `${integrityScore}%` : '...'} icon={ShieldCheck} trend={integrityScore === 100 ? 'up' : undefined} trendValue={integrityScore === 100 ? 'All Clean' : undefined} />
-                <StatCard label="Pending Reviews" value="0" icon={Clock} />
-                <StatCard label="Total Events" value={feed.length ? '10+' : '0'} icon={Activity} />
+                <StatCard label="Active Projects" value={stats ? stats.active_projects : projects.length} icon={ArrowUpRight} />
+                <StatCard label="Audit Compliance" value={stats ? `${stats.audit_compliance}%` : '...'} icon={ShieldCheck} trend={stats?.audit_compliance === 100 ? 'up' : undefined} trendValue={stats?.audit_compliance === 100 ? 'All Clean' : undefined} />
+                <StatCard label="Pending Reviews" value={stats ? stats.pending_reviews : 0} icon={Clock} />
+                <StatCard label="Total Artifacts" value={stats ? stats.total_artifacts : 0} icon={Folder} />
             </div>
 
             <div className="grid grid-cols-12 gap-12">

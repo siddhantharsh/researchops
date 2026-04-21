@@ -56,6 +56,20 @@ router.get('/projects', requireAuth, (req, res) => {
     WHERE pm.user_id = ? AND p.is_archived = ?
     ORDER BY p.updated_at DESC
   `).all(req.user.id, archived);
+
+  for (let p of projects) {
+    const counts = db.prepare(`
+      SELECT 
+        COUNT(*) as total,
+        SUM(CASE WHEN r.status = 'approved' THEN 1 ELSE 0 END) as approved
+      FROM reviews r
+      JOIN artifact_versions av ON r.artifact_version_id = av.id
+      JOIN artifacts a ON av.artifact_id = a.id
+      WHERE a.project_id = ?
+    `).get(p.id);
+    p.compliance = counts.total === 0 ? 100 : Math.round(((counts.approved || 0) / counts.total) * 100);
+  }
+
   res.json(projects);
 });
 

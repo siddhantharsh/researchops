@@ -13,6 +13,9 @@ import AddMemberModal from '../components/AddMemberModal';
 import ReviewPanel from '../components/ReviewPanel';
 import { useAuth } from '../context/AuthContext';
 import { getCompliance } from '../api/timeline';
+import { getWorkspace } from '../api/workspace';
+import WorkspaceEditor from '../components/WorkspaceEditor';
+import WorkspaceComments from '../components/WorkspaceComments';
 
 const ABSTRACT_TRUNCATE_LENGTH = 150;
 
@@ -81,16 +84,22 @@ export const ProjectDetail = ({ projectId, onBack }) => {
     const [editingAbstract, setEditingAbstract] = useState(false);
     const [editAbstractText, setEditAbstractText] = useState('');
 
+    // Workspace state
+    const [workspaceData, setWorkspaceData] = useState({ content: '', template_style: 'ieee' });
+    const [selectedWorkspaceText, setSelectedWorkspaceText] = useState('');
+
     const loadData = async () => {
         try {
-            const [pRes, aRes, tRes] = await Promise.all([
+            const [pRes, aRes, tRes, wRes] = await Promise.all([
                 getProject(projectId),
                 getArtifacts(projectId),
-                getTransitions(projectId)
+                getTransitions(projectId),
+                getWorkspace(projectId).catch(() => ({ data: null }))
             ]);
             setProjectData(pRes.data);
             setArtifacts(aRes.data);
             setTransitions(tRes.data);
+            if (wRes?.data) setWorkspaceData(wRes.data);
             setErrorMsg(null);
 
             // Compute compliance score
@@ -230,8 +239,29 @@ export const ProjectDetail = ({ projectId, onBack }) => {
                         <AnimatePresence mode="wait">
                             <motion.div key={activeTab} initial={{ opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -5 }}>
                                 {activeTab === 'workspace' && (
-                                   <div style={{ background: 'white', borderRadius: '12px', border: '1px solid #E5E7EB', padding: '3rem' }}>
-                                      <p style={{color:'var(--text-tertiary)'}}>Workspace editing not connected in this demo.</p>
+                                   <div className="grid grid-cols-12 gap-8">
+                                      <div className="col-span-8">
+                                          <div style={{ background: 'white', borderRadius: '12px', border: '1px solid #E5E7EB', padding: '1rem' }}>
+                                              {workspaceData !== null ? (
+                                                  <WorkspaceEditor 
+                                                      projectId={projectId} 
+                                                      role={myRole} 
+                                                      initialContent={workspaceData.content} 
+                                                      initialTemplate={workspaceData.template_style}
+                                                      onTextSelect={setSelectedWorkspaceText}
+                                                  />
+                                              ) : (
+                                                  <p style={{ color: 'var(--text-tertiary)', padding: '2rem' }}>Loading Workspace...</p>
+                                              )}
+                                          </div>
+                                      </div>
+                                      <div className="col-span-4">
+                                          <WorkspaceComments 
+                                              projectId={projectId} 
+                                              selectedText={selectedWorkspaceText}
+                                              onCommentAdded={() => { setSelectedWorkspaceText(''); }}
+                                          />
+                                      </div>
                                    </div>
                                 )}
 

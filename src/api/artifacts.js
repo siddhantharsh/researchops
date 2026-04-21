@@ -10,3 +10,4 @@ export const uploadVersion = (artifactId, formData) => client.post(`/artifacts/$
 export const getProvenance = (id) => client.get(`/artifacts/${id}/provenance`);
 export const downloadVersion = (id, v) => `http://localhost:3001/api/artifacts/${id}/versions/${v}/download`;
 export const updateArtifact = (id, data) => client.patch(`/artifacts/${id}`, data);
+export const getVersionDiff = (artifactId, v1, v2) => client.get(`/artifacts/${artifactId}/versions/diff`, { params: { v1, v2 } });

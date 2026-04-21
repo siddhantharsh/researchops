@@ -1,0 +1,328 @@
+const express = require('express');
+const router = express.Router();
+const path = require('path');
+const fs = require('fs');
+const crypto = require('crypto');
+const archiver = require('archiver');
+const { v4: uuidv4 } = require('uuid');
+const db = require('../database');
+const { requireAuth } = require('../middleware/auth');
+const { writeEvent, verifyChain } = require('../utils/events');
+
+function fileHashFromDisk(filePath) {
+  const buffer = fs.readFileSync(filePath);
+  return crypto.createHash('sha256').update(buffer).digest('hex');
+}
+
+function fileHashFromString(str) {
+  return crypto.createHash('sha256').update(str).digest('hex');
+}
+
+async function generatePackage(packageId, project, generatorUser, includeFiles) {
+  const exportDir = path.join(__dirname, '../exports');
+  const packageDir = path.join(exportDir, packageId);
+  fs.mkdirSync(packageDir, { recursive: true });
+  fs.mkdirSync(path.join(packageDir, 'artifacts'), { recursive: true });
+  fs.mkdirSync(path.join(packageDir, 'reviews'), { recursive: true });
+
+  // 1. Gather all data from DB
+  const stages = db.prepare('SELECT * FROM stages WHERE project_id = ? ORDER BY order_index').all(project.id);
+  const members = db.prepare(`
+    SELECT pm.*, u.full_name, u.email
+    FROM project_members pm JOIN users u ON pm.user_id = u.id 
+    WHERE pm.project_id = ?
+  `).all(project.id);
+  const artifacts = db.prepare('SELECT * FROM artifacts WHERE project_id = ?').all(project.id);
+  const allVersions = [];
+  for (const art of artifacts) {
+    const versions = db.prepare('SELECT av.*, u.full_name as uploader_name FROM artifact_versions av JOIN users u ON av.uploaded_by = u.id WHERE av.artifact_id = ? ORDER BY av.version_number').all(art.id);
+    allVersions.push(...versions);
+  }
+  const events = db.prepare('SELECT e.*, u.full_name as actor_name FROM events e JOIN users u ON e.actor_id = u.id WHERE e.project_id = ? ORDER BY e.timestamp ASC').all(project.id);
+  const reviews = db.prepare(`
+    SELECT r.*, u.full_name as reviewer_name, av.version_number, av.artifact_id
+    FROM reviews r 
+    JOIN users u ON r.reviewer_id = u.id 
+    JOIN artifact_versions av ON r.artifact_version_id = av.id
+    WHERE av.artifact_id IN (SELECT id FROM artifacts WHERE project_id = ?)
+  `).all(project.id);
+  const comments = db.prepare(`
+    SELECT rc.*, u.full_name as author_name
+    FROM review_comments rc
+    JOIN users u ON rc.author_id = u.id
+    WHERE rc.review_id IN (
+      SELECT r.id FROM reviews r
+      JOIN artifact_versions av ON r.artifact_version_id = av.id
+      WHERE av.artifact_id IN (SELECT id FROM artifacts WHERE project_id = ?)
+    )
+  `).all(project.id);
+
+  // 2. Verify the event chain
+  const chainResult = verifyChain(db, project.id);
+
+  // 3. Build file content strings
+  const projectMetadata = JSON.stringify({
+    project: {
+      id: project.id,
+      title: project.title,
+      abstract: project.abstract,
+      research_type: project.research_type,
+      institution: project.institution,
+      funding_source: project.funding_source,
+      start_date: project.start_date,
+      expected_end_date: project.expected_end_date,
+      privacy_level: project.privacy_level,
+      is_archived: project.is_archived,
+      created_at: project.created_at,
+    },
+    stages: stages.map(s => ({
+      id: s.id,
+      name: s.name,
+      order_index: s.order_index,
+      is_locked: s.is_locked,
+      required_artifact_types: JSON.parse(s.required_artifact_types || '[]')
+    })),
+    members: members.map(m => ({
+      full_name: m.full_name,
+      email: m.email,
+      role: m.role,
+      joined_at: m.joined_at
+    }))
+  }, null, 2);
+
+  const timelineContent = JSON.stringify(
+    events.map(e => ({
+      id: e.id,
+      event_type: e.event_type,
+      actor: e.actor_name,
+      details: (() => { try { return JSON.parse(e.details); } catch { return e.details; } })(),
+      timestamp: e.timestamp,
+      hash: e.hash,
+      prev_hash: e.prev_hash
+    })),
+    null, 2
+  );
+
+  const reviewsSummary = JSON.stringify({
+    total_reviews: reviews.length,
+    approved: reviews.filter(r => r.status === 'approved').length,
+    revision_requested: reviews.filter(r => r.status === 'revision_requested').length,
+    rejected: reviews.filter(r => r.status === 'rejected').length,
+    in_progress: reviews.filter(r => r.status === 'in_progress').length,
+    reviews: reviews.map(r => ({
+      id: r.id,
+      artifact_id: r.artifact_id,
+      version: r.version_number,
+      reviewer: r.reviewer_name,
+      status: r.status,
+      overall_comment: r.overall_comment,
+      created_at: r.created_at,
+      comments: comments.filter(c => c.review_id === r.id).map(c => ({
+        author: c.author_name,
+        text: c.text,
+        is_resolved: c.is_resolved,
+        created_at: c.created_at
+      }))
+    }))
+  }, null, 2);
+
+  const readme = `ResearchOps Hub — Audit Package
+================================
+Project: ${project.title}
+Generated: ${new Date().toISOString()}
+Generated by: ${generatorUser.full_name} <${generatorUser.email}>
+
+Contents:
+- manifest.json          Hash inventory of all package files + chain verification status
+- project_metadata.json  Project info, stages, and team members
+- timeline.json          Full immutable event log with hash chain
+- artifacts/             All artifact files (one file per version)
+- reviews/               Review summaries and comment threads
+- README.txt             This file
+
+Chain Verified: ${chainResult.valid ? 'YES — Log integrity confirmed' : 'NO — TAMPERING DETECTED at event ' + chainResult.broken_at_event_id}
+
+To verify this package independently:
+1. Compute SHA-256 of each file listed in manifest.json
+2. Compare against the stored hashes in manifest.json
+3. If all match, the package is intact
+`;
+
+  // 4. Write content files to packageDir
+  fs.writeFileSync(path.join(packageDir, 'project_metadata.json'), projectMetadata);
+  fs.writeFileSync(path.join(packageDir, 'timeline.json'), timelineContent);
+  fs.writeFileSync(path.join(packageDir, 'reviews', 'reviews_summary.json'), reviewsSummary);
+  fs.writeFileSync(path.join(packageDir, 'README.txt'), readme);
+
+  // 5. Copy artifact files if requested
+  const artifactFileMap = {}; // originalPath -> packageRelativePath
+  if (includeFiles) {
+    for (const art of artifacts) {
+      const versions = allVersions.filter(v => v.artifact_id === art.id);
+      for (const ver of versions) {
+        const srcPath = path.join(__dirname, '../uploads', path.basename(ver.file_path));
+        const safeTitle = art.title.replace(/[^a-z0-9]/gi, '_').toLowerCase();
+        const destName = `${safeTitle}_v${ver.version_number}_${ver.file_name}`;
+        const destPath = path.join(packageDir, 'artifacts', destName);
+        if (fs.existsSync(srcPath)) {
+          fs.copyFileSync(srcPath, destPath);
+          artifactFileMap[`artifacts/${destName}`] = destPath;
+        }
+      }
+    }
+  }
+
+  // 6. Build manifest with hashes of all package files
+  const filesToHash = {
+    'project_metadata.json': path.join(packageDir, 'project_metadata.json'),
+    'timeline.json': path.join(packageDir, 'timeline.json'),
+    'reviews/reviews_summary.json': path.join(packageDir, 'reviews', 'reviews_summary.json'),
+    'README.txt': path.join(packageDir, 'README.txt'),
+    ...Object.fromEntries(Object.entries(artifactFileMap).map(([rel, abs]) => [rel, abs]))
+  };
+
+  const fileHashes = {};
+  for (const [relPath, absPath] of Object.entries(filesToHash)) {
+    if (fs.existsSync(absPath)) {
+      fileHashes[relPath] = `sha256:${fileHashFromDisk(absPath)}`;
+    }
+  }
+
+  const manifest = {
+    generated_at: new Date().toISOString(),
+    generated_by: generatorUser.email,
+    project_id: project.id,
+    project_title: project.title,
+    artifact_count: artifacts.length,
+    version_count: allVersions.length,
+    event_count: events.length,
+    review_count: reviews.length,
+    include_files: includeFiles,
+    chain_verified: chainResult.valid,
+    chain_broken_at: chainResult.valid ? null : chainResult.broken_at_event_id,
+    file_hashes: fileHashes
+  };
+
+  const manifestStr = JSON.stringify(manifest, null, 2);
+  fs.writeFileSync(path.join(packageDir, 'manifest.json'), manifestStr);
+
+  // 7. Zip everything
+  const zipPath = path.join(exportDir, `${packageId}.zip`);
+  await new Promise((resolve, reject) => {
+    const output = fs.createWriteStream(zipPath);
+    const archive = archiver('zip', { zlib: { level: 9 } });
+    output.on('close', resolve);
+    archive.on('error', reject);
+    archive.pipe(output);
+    archive.directory(packageDir, packageId);
+    archive.finalize();
+  });
+
+  // 8. Cleanup temp directory
+  fs.rmSync(packageDir, { recursive: true, force: true });
+
+  return { zipPath, manifest };
+}
+
+router.post('/projects/:id/audit-export', requireAuth, async (req, res) => {
+  try {
+    const { id } = req.params;
+    const includeFiles = req.body.include_files !== false;
+
+    const project = db.prepare('SELECT * FROM projects WHERE id = ?').get(id);
+    if (!project) return res.status(404).json({ error: 'Project not found' });
+
+    const member = db.prepare('SELECT * FROM project_members WHERE project_id = ? AND user_id = ?').get(id, req.user.id);
+    if (!member && req.user.role !== 'admin') {
+      return res.status(403).json({ error: 'Access denied' });
+    }
+
+    const packageId = uuidv4();
+    
+    // Status processing
+    db.prepare(`
+      INSERT INTO audit_packages (id, project_id, generated_by, status, include_files)
+      VALUES (?, ?, ?, 'processing', ?)
+    `).run(packageId, id, req.user.id, includeFiles ? 1 : 0);
+
+    const { zipPath, manifest } = await generatePackage(packageId, project, req.user, includeFiles);
+
+    // Done
+    db.prepare(`
+      UPDATE audit_packages 
+      SET status = 'ready', file_path = ?, manifest = ?, completed_at = datetime('now')
+      WHERE id = ?
+    `).run(zipPath, JSON.stringify(manifest), packageId);
+
+    writeEvent(db, {
+      projectId: id,
+      actorId: req.user.id,
+      eventType: 'audit_package.generated',
+      details: { package_id: packageId, include_files: includeFiles, artifact_count: manifest.artifact_count, event_count: manifest.event_count }
+    });
+
+    res.json({ id: packageId, status: 'ready', generated_at: manifest.generated_at, manifest });
+  } catch (error) {
+    console.error('Export error:', error);
+    res.status(500).json({ error: 'Failed to generate package: ' + error.message });
+  }
+});
+
+router.get('/projects/:id/audit-exports', requireAuth, (req, res) => {
+  const { id } = req.params;
+  const member = db.prepare('SELECT * FROM project_members WHERE project_id = ? AND user_id = ?').get(id, req.user.id);
+  if (!member && req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Access denied' });
+  }
+
+  const packages = db.prepare(`
+    SELECT ap.*, u.full_name as generator_name 
+    FROM audit_packages ap
+    JOIN users u ON ap.generated_by = u.id
+    WHERE ap.project_id = ?
+    ORDER BY ap.generated_at DESC
+  `).all(id);
+
+  const formatted = packages.map(p => ({
+    ...p,
+    manifest: p.manifest ? JSON.parse(p.manifest) : null
+  }));
+
+  res.json(formatted);
+});
+
+router.get('/audit-exports/:packageId', requireAuth, (req, res) => {
+  const { packageId } = req.params;
+  
+  const pkg = db.prepare('SELECT * FROM audit_packages WHERE id = ?').get(packageId);
+  if (!pkg) return res.status(404).json({ error: 'Package not found' });
+
+  const member = db.prepare('SELECT * FROM project_members WHERE project_id = ? AND user_id = ?').get(pkg.project_id, req.user.id);
+  if (!member && req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Access denied' });
+  }
+
+  if (pkg.manifest) pkg.manifest = JSON.parse(pkg.manifest);
+  res.json(pkg);
+});
+
+router.get('/audit-exports/:packageId/download', requireAuth, (req, res) => {
+  const { packageId } = req.params;
+  
+  const pkg = db.prepare('SELECT * FROM audit_packages WHERE id = ?').get(packageId);
+  if (!pkg) return res.status(404).json({ error: 'Package not found' });
+  if (pkg.status !== 'ready') return res.status(400).json({ error: 'Package not ready' });
+
+  const member = db.prepare('SELECT * FROM project_members WHERE project_id = ? AND user_id = ?').get(pkg.project_id, req.user.id);
+  if (!member && req.user.role !== 'admin') {
+    return res.status(403).json({ error: 'Access denied' });
+  }
+
+  if (!fs.existsSync(pkg.file_path)) {
+    return res.status(404).json({ error: 'Archive file missing from disk' });
+  }
+
+  res.download(pkg.file_path, `researchops_audit_${pkg.project_id}_${pkg.id}.zip`);
+});
+
+module.exports = router;

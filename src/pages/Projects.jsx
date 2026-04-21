@@ -62,6 +62,7 @@ export const Projects = ({ onSelectProject }) => {
                             <th style={{ width: '15%', padding: '1rem', fontWeight: 500 }}>Type</th>
                             <th style={{ width: '15%', padding: '1rem', fontWeight: 500 }}>Stage</th>
                             <th style={{ width: '12%', padding: '1rem', fontWeight: 500 }}>My Role</th>
+                            <th style={{ width: '10%', padding: '1rem', fontWeight: 500 }}>Compliance</th>
                             <th style={{ width: '10%', padding: '1rem', fontWeight: 500 }}>Status</th>
                         </tr>
                     </thead>
@@ -87,6 +88,14 @@ export const Projects = ({ onSelectProject }) => {
                                 </td>
                                 <td style={{ padding: '1rem' }}>
                                     <span style={roleBadgeStyle(project.my_role)}>{project.my_role}</span>
+                                </td>
+                                <td style={{ padding: '1rem' }}>
+                                    <span style={{ 
+                                      color: project.compliance === 100 ? '#059669' : project.compliance > 80 ? '#D97706' : '#DC2626', 
+                                      fontWeight: 600, fontSize: '0.85rem' 
+                                    }}>
+                                      {project.compliance}%
+                                    </span>
                                 </td>
                                 <td style={{ padding: '1rem' }}>
                                     <span className={`badge ${project.is_archived ? 'badge-gray' : 'badge-dark'}`}>{project.is_archived ? 'Archived' : 'Active'}</span>

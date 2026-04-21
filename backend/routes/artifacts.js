@@ -1,4 +1,6 @@
 const express = require('express');
+const diffLib = require('diff');
+const fs = require('fs');
 const router = express.Router();
 const multer = require('multer');
 const path = require('path');
@@ -168,6 +170,89 @@ router.get('/artifacts/:id/provenance', requireAuth, (req, res) => {
 
   const events = db.prepare(`SELECT * FROM events WHERE project_id = ? AND details LIKE ? ORDER BY timestamp ASC`).all(artifact.project_id, `%${id}%`);
   res.json(events);
+});
+
+router.get('/artifacts/:id/versions/diff', requireAuth, (req, res) => {
+  const { v1, v2 } = req.query;
+  if (!v1 || !v2) return res.status(400).json({ error: 'v1 and v2 query params required' });
+  if (v1 === v2) return res.status(400).json({ error: 'Cannot diff a version against itself' });
+
+  const artifact = db.prepare('SELECT * FROM artifacts WHERE id = ?').get(req.params.id);
+  if (!artifact) return res.status(404).json({ error: 'Artifact not found' });
+
+  // Check project membership
+  const member = db.prepare('SELECT * FROM project_members WHERE project_id = ? AND user_id = ?')
+                   .get(artifact.project_id, req.user.id);
+  if (!member && req.user.role !== 'admin') return res.status(403).json({ error: 'Access denied' });
+
+  const ver1 = db.prepare('SELECT * FROM artifact_versions WHERE artifact_id = ? AND version_number = ?')
+                 .get(req.params.id, parseInt(v1));
+  const ver2 = db.prepare('SELECT * FROM artifact_versions WHERE artifact_id = ? AND version_number = ?')
+                 .get(req.params.id, parseInt(v2));
+
+  if (!ver1 || !ver2) return res.status(404).json({ error: 'One or both versions not found' });
+
+  // Determine file type
+  const ext1 = path.extname(ver1.file_name).toLowerCase();
+  const textExtensions = ['.md', '.txt', '.js', '.ts', '.py', '.r', '.json', '.html', '.css', '.sh', '.yaml', '.yml'];
+  const csvExtensions = ['.csv'];
+
+  const filePath1 = path.join(__dirname, '../uploads', path.basename(ver1.file_path));
+  const filePath2 = path.join(__dirname, '../uploads', path.basename(ver2.file_path));
+
+  if (!fs.existsSync(filePath1) || !fs.existsSync(filePath2)) {
+    return res.status(404).json({ error: 'File not found on disk for one or both versions' });
+  }
+
+  if (textExtensions.includes(ext1)) {
+    const content1 = fs.readFileSync(filePath1, 'utf8');
+    const content2 = fs.readFileSync(filePath2, 'utf8');
+    const chunks = diffLib.diffLines(content1, content2);
+    return res.json({
+      type: 'text',
+      artifact_title: artifact.title,
+      v1: { version: parseInt(v1), file_name: ver1.file_name, size_bytes: ver1.size_bytes },
+      v2: { version: parseInt(v2), file_name: ver2.file_name, size_bytes: ver2.size_bytes },
+      chunks: chunks.map(chunk => ({
+        value: chunk.value,
+        added: chunk.added || false,
+        removed: chunk.removed || false,
+        lines: chunk.count || 0
+      })),
+      stats: {
+        lines_added: chunks.filter(c => c.added).reduce((acc, c) => acc + (c.count || 0), 0),
+        lines_removed: chunks.filter(c => c.removed).reduce((acc, c) => acc + (c.count || 0), 0),
+      }
+    });
+  }
+
+  if (csvExtensions.includes(ext1)) {
+    const content1 = fs.readFileSync(filePath1, 'utf8');
+    const content2 = fs.readFileSync(filePath2, 'utf8');
+    const lines1 = content1.trim().split('\n');
+    const lines2 = content2.trim().split('\n');
+    const headers1 = lines1[0] ? lines1[0].split(',').map(h => h.trim()) : [];
+    const headers2 = lines2[0] ? lines2[0].split(',').map(h => h.trim()) : [];
+    const addedColumns = headers2.filter(h => !headers1.includes(h));
+    const removedColumns = headers1.filter(h => !headers2.includes(h));
+    return res.json({
+      type: 'csv',
+      artifact_title: artifact.title,
+      v1: { version: parseInt(v1), file_name: ver1.file_name, row_count: Math.max(0, lines1.length - 1), columns: headers1 },
+      v2: { version: parseInt(v2), file_name: ver2.file_name, row_count: Math.max(0, lines2.length - 1), columns: headers2 },
+      column_diff: { added: addedColumns, removed: removedColumns, unchanged: headers1.filter(h => headers2.includes(h)) },
+      row_diff: { v1_rows: Math.max(0, lines1.length - 1), v2_rows: Math.max(0, lines2.length - 1), delta: (lines2.length - 1) - (lines1.length - 1) }
+    });
+  }
+
+  // Unsupported file type
+  return res.json({
+    type: 'unsupported',
+    artifact_title: artifact.title,
+    v1: { version: parseInt(v1), file_name: ver1.file_name },
+    v2: { version: parseInt(v2), file_name: ver2.file_name },
+    message: `File type ${ext1} does not support diff. Supported: ${[...textExtensions, ...csvExtensions].join(', ')}`
+  });
 });
 
 module.exports = router;
